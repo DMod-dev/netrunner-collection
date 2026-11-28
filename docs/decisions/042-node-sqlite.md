@@ -2,7 +2,7 @@
 
 Date: 2025-03-22
 
-Status: accepted
+Status: accepted, narrowed (see the update below)
 
 ## Context
 
@@ -41,3 +41,19 @@ patterns rather than the database functionality itself.
 This change aligns with our goal of simplifying the stack while maintaining
 robust functionality. The built-in SQLite support provides all the features we
 need without the overhead of an additional dependency.
+
+## Update (2026-11-28)
+
+Since Prisma 7 the app database is reached through
+`@prisma/adapter-better-sqlite3`, so `better-sqlite3` is back in the process
+either way. Any other code that opens the app database (`data.db`) must use
+`better-sqlite3` too, never `node:sqlite`: each bundles its own copy of SQLite,
+and two copies with the same file open in one process don't see each other's
+locks. When the Scryfall sync's `node:sqlite` connection closed, SQLite
+believed it was the last one, folded the write-ahead log into the database
+and deleted it while Prisma kept writing to the deleted file, so every edit
+after that was lost when the app stopped.
+
+`node:sqlite` is still fine for other files, like the cache database
+(`app/utils/cache.server.ts`). `app/utils/mtg-card-db.server.test.ts` fails if
+anything else imports it.

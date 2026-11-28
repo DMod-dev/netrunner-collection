@@ -38,11 +38,16 @@ hours. Production runs on one Fly machine with 512 MB of RAM.
   with Node's zlib stream and parses one line at a time, so memory stays flat
   (the web `DecompressionStream` buffered 100+ MB ahead of the parser). Rows are
   written in batches of 500 with one prepared statement per row on a
-  `node:sqlite` connection of its own (`app/utils/mtg-card-db.server.ts`),
+  `better-sqlite3` connection of its own (`app/utils/mtg-card-db.server.ts`),
   skipping rows whose values haven't changed, so a quiet day's sync writes few
   pages for LiteFS to replicate. Measured locally with V8's heap capped at 128
   MB: a full import of 109k printings takes ~12 s and peaks at ~270 MB RSS; a
   re-import of the same file writes nothing and takes ~5 s.
+  (This used `node:sqlite` until 2026-11-28. That bundles a second copy of
+  SQLite next to the one in Prisma's adapter, and two copies in one process
+  don't see each other's locks: closing the sync's connection deleted the
+  write-ahead log Prisma was still writing to, and users' edits were lost. See
+  ADR 042's update.)
 - **Skip unchanged files.** A run whose file has the same `updated_at` as the
   last import records a skipped success without downloading. Admins' "Sync now"
   and `npm run sync:scryfall -- --force` import anyway.
