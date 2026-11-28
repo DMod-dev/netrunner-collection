@@ -5,20 +5,13 @@ import { DECK_FORMATS, type DeckFormat } from './deck-formats.ts'
 import { getFormatRules, toCardLite } from './deck-rules.server.ts'
 import { formatIssue, isIdentity, toBanList } from './deck-rules.ts'
 import { type DeckSide } from './deck.ts'
+import {
+	BUILDABLE_SINCE,
+	type BuildableSince,
+	type BuildableSort,
+} from './buildable-decklists.ts'
 
 export const BUILDABLE_PER_PAGE = 24
-
-export const BUILDABLE_SORTS = ['missing', 'newest'] as const
-export type BuildableSort = (typeof BUILDABLE_SORTS)[number]
-
-/** "Published within" choices, in days. */
-export const BUILDABLE_SINCE = {
-	'1m': 31,
-	'6m': 183,
-	'1y': 366,
-	'2y': 731,
-} as const
-export type BuildableSince = keyof typeof BUILDABLE_SINCE
 
 export type BuildableFilters = {
 	side?: DeckSide
