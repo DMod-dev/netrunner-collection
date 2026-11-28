@@ -194,7 +194,10 @@ function describeSummary(summary: StoredSyncSummary) {
 		parts.push(`${summary.restrictions} ban/points lists`)
 	}
 	if (summary.decklists !== undefined) {
-		parts.push(`${summary.decklists} decklists`)
+		parts.push(`${summary.decklists} new decklists`)
+	}
+	if (summary.decklistsError) {
+		parts.push(`decklists failed: ${summary.decklistsError}`)
 	}
 	return `${parts.join(', ')} in ${(summary.durationMs / 1000).toFixed(1)}s`
 }

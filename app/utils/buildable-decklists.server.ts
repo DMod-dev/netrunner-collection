@@ -139,7 +139,12 @@ async function buildDecklistIndex(): Promise<DecklistIndex> {
 		if (idx === undefined) {
 			idx = cards.length
 			cardIdxById.set(cardId, idx)
-			cards.push({ id: cardId, title: cardId, factionId: 'neutral' })
+			// "some_new_card" → "some new card", until the card sync has it
+			cards.push({
+				id: cardId,
+				title: cardId.replaceAll('_', ' '),
+				factionId: 'neutral',
+			})
 			legalMask.push(0)
 		}
 		return idx

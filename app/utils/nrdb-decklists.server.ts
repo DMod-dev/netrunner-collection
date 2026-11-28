@@ -39,11 +39,11 @@ type DecklistPage = {
 }
 
 /** Decklists published at or after `since` (all of them without), oldest first. */
-export function decklistsPageUrl(since: Date | null) {
+export function decklistsPageUrl(since: Date | null, pageSize = PAGE_SIZE) {
 	const params = new URLSearchParams({
 		'fields[decklists]': FIELDS,
 		sort: 'created_at',
-		'page[size]': String(PAGE_SIZE),
+		'page[size]': String(pageSize),
 	})
 	if (since) params.set('filter[created_at][gte]', since.toISOString())
 	return `${DECKLISTS_URL}?${params}`
@@ -72,31 +72,38 @@ function toRow({ id, attributes: a }: DecklistPage['data'][number]) {
  * cards). Each page is written as it arrives, so a sync cut short — the app
  * quit during the first one, which fetches ~76k decklists and takes several
  * minutes — picks up where it stopped next time. Once caught up, a sync is
- * a single request. Returns how many decklists were written.
+ * a single request. Returns how many decklists were new.
+ *
+ * Each page asks for decklists at or after the last one on the page before,
+ * rather than following page numbers: a decklist deleted mid-walk would
+ * shift every later one back a place and the first of the next page would
+ * be skipped for good. "At or after" re-fetches the last few, so decklists
+ * published in the same second aren't skipped; upserts make that harmless.
  */
 export async function syncNrdbDecklists({
 	headers,
 	log = () => {},
+	pageSize = PAGE_SIZE,
 }: {
 	headers: Record<string, string>
 	log?: (message: string) => void
+	/** for tests */
+	pageSize?: number
 }) {
 	const newest = await prisma.nrdbDecklist.findFirst({
 		orderBy: { createdAt: 'desc' },
 		select: { createdAt: true },
 	})
-	const since = newest?.createdAt ?? null
+	let since = newest?.createdAt ?? null
 	log(
 		since
 			? `Fetching decklists published since ${since.toISOString()}...`
 			: 'Fetching every published decklist (first run, takes several minutes)...',
 	)
-	// "at or after" re-fetches the newest few we have, so decklists
-	// published in the same second as it aren't skipped; upserts make that
-	// harmless
-	let url: string | null | undefined = decklistsPageUrl(since)
-	let written = 0
-	while (url) {
+	let added = 0
+	let fetched = 0
+	for (;;) {
+		const url = decklistsPageUrl(since, pageSize)
 		const response = await fetch(url, {
 			headers,
 			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -108,9 +115,15 @@ export async function syncNrdbDecklists({
 		}
 		const page = (await response.json()) as DecklistPage
 		const rows = page.data.map(toRow)
+		let known = 0
 		for (let i = 0; i < rows.length; i += WRITE_BATCH_SIZE) {
+			const batch = rows.slice(i, i + WRITE_BATCH_SIZE)
+			// in batches: SQLite caps the parameters in one query
+			known += await prisma.nrdbDecklist.count({
+				where: { id: { in: batch.map((r) => r.id) } },
+			})
 			await prisma.$transaction(
-				rows.slice(i, i + WRITE_BATCH_SIZE).map(({ id, ...data }) =>
+				batch.map(({ id, ...data }) =>
 					prisma.nrdbDecklist.upsert({
 						where: { id },
 						create: { id, ...data },
@@ -119,11 +132,20 @@ export async function syncNrdbDecklists({
 				),
 			)
 		}
-		written += rows.length
-		if (written % 10_000 < PAGE_SIZE && written >= 10_000) {
-			log(`  ${written} decklists...`)
+		added += rows.length - known
+		fetched += rows.length
+		if (fetched % 10_000 < pageSize && fetched >= 10_000) {
+			log(`  ${fetched} decklists...`)
 		}
-		url = rows.length ? page.links?.next : null
+		const last = rows.at(-1)?.createdAt
+		if (rows.length < pageSize || !last) break
+		// a whole page published in one second can't move the cursor on
+		if (since && last.getTime() <= since.getTime()) {
+			throw new Error(
+				`NRDB returned ${pageSize} decklists published at ${last.toISOString()}; can't page past them`,
+			)
+		}
+		since = last
 	}
-	return written
+	return added
 }

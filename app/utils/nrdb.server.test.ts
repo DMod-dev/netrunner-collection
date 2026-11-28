@@ -275,6 +275,15 @@ function nrdbData({
 	}
 }
 
+test('a failed decklist fetch still lets the card data sync succeed', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => {})
+	const { decklists: _, ...withoutDecklists } = nrdbData()
+	mockNrdb(withoutDecklists)
+	const summary = await syncFromNrdb()
+	expect(summary).toMatchObject({ cards: 4, decklists: 0 })
+	expect(summary.decklistsError).toMatch(/404/)
+})
+
 test('syncs identity stats, subtypes, formats and ban/points lists', async () => {
 	mockNrdb(nrdbData())
 

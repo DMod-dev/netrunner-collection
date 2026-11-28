@@ -200,8 +200,10 @@ export type NrdbSyncSummary = {
 	printings: number
 	formats: number
 	restrictions: number
-	/** published decklists fetched (new ones, after the first sync) */
+	/** published decklists we didn't have before */
 	decklists: number
+	/** why fetching decklists failed, if it did (the cards still synced) */
+	decklistsError?: string
 	durationMs: number
 }
 
@@ -392,11 +394,18 @@ export async function syncFromNrdb({
 		})
 	}
 
-	// last, so a slow or failed decklist fetch leaves the cards up to date
-	const decklists = await syncNrdbDecklists({
-		headers: NRDB_JSON_API_HEADERS,
-		log,
-	})
+	// Last, and its failure doesn't fail the sync: the card data above is
+	// written, and caches of it only refresh after a successful sync. The
+	// decklists pick up where they stopped next time.
+	let decklists = 0
+	let decklistsError: string | undefined
+	try {
+		decklists = await syncNrdbDecklists({ headers: NRDB_JSON_API_HEADERS, log })
+	} catch (error) {
+		decklistsError = error instanceof Error ? error.message : String(error)
+		log(`Decklists failed: ${decklistsError}`)
+		console.error('NRDB decklist sync failed', error)
+	}
 
 	return {
 		factions: factions.length,
@@ -408,6 +417,7 @@ export async function syncFromNrdb({
 		formats: formats.length,
 		restrictions: knownRestrictions.length,
 		decklists,
+		...(decklistsError ? { decklistsError } : {}),
 		durationMs: Math.round(performance.now() - start),
 	}
 }
