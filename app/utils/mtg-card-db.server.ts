@@ -1,8 +1,15 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import Database from 'better-sqlite3'
 
 // Writing the MTG card tables straight to SQLite, for the Scryfall sync.
-// app/utils/scryfall.server.ts loads this module only when it runs, so
-// nothing that renders a page pulls in node:sqlite.
+// app/utils/scryfall.server.ts loads this module only when it runs.
+//
+// This must use better-sqlite3, the library Prisma's adapter uses, and never
+// node:sqlite: each bundles its own copy of SQLite, and two copies in one
+// process don't see each other's file locks. Closing this connection then
+// looked like closing the last one, so SQLite folded the write-ahead log into
+// the database and deleted it while Prisma kept writing to the deleted file;
+// every edit after that was lost when the app stopped. One library means
+// one copy of SQLite, which tracks every connection to the file.
 //
 // 100k+ printings go through one short prepared statement each, in batches,
 // on a connection of our own. Through Prisma that would be 100k+ round trips
@@ -11,17 +18,19 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 // so a sync after a quiet day touches few pages (LiteFS replicates every
 // page written).
 
-export type Row = Record<string, SQLInputValue | Date | boolean>
+type SqlValue = string | number | bigint | Buffer | null
+
+export type Row = Record<string, SqlValue | Date | boolean>
 
 function openDatabase() {
 	const url = process.env.DATABASE_URL
 	if (!url) throw new Error('DATABASE_URL is not set')
-	const db = new DatabaseSync(url.replace(/^file:/, '').replace(/\?.*$/, ''))
+	const db = new Database(url.replace(/^file:/, '').replace(/\?.*$/, ''))
 	db.exec('PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON;')
 	return db
 }
 
-function toSqlValue(value: Row[string] | undefined): SQLInputValue {
+function toSqlValue(value: Row[string] | undefined): SqlValue {
 	if (value instanceof Date) return value.getTime()
 	if (typeof value === 'boolean') return value ? 1 : 0
 	return value ?? null
@@ -33,7 +42,7 @@ function toSqlValue(value: Row[string] | undefined): SQLInputValue {
  * mappers, never from input.
  */
 function prepareUpsert(
-	db: DatabaseSync,
+	db: Database.Database,
 	table: string,
 	columns: Array<string>,
 ) {
@@ -53,7 +62,7 @@ function prepareUpsert(
 		)
 }
 
-function inTransaction<T>(db: DatabaseSync, work: () => T): T {
+function inTransaction<T>(db: Database.Database, work: () => T): T {
 	db.exec('BEGIN IMMEDIATE')
 	try {
 		const result = work()
@@ -65,7 +74,7 @@ function inTransaction<T>(db: DatabaseSync, work: () => T): T {
 	}
 }
 
-function createWriter(db: DatabaseSync) {
+function createWriter(db: Database.Database) {
 	const upserts = new Map<string, ReturnType<typeof prepareUpsert>>()
 	function upsert(table: string, rows: Array<Row>) {
 		if (!rows.length) return 0
@@ -106,7 +115,7 @@ function createWriter(db: DatabaseSync) {
  * statement.
  */
 function deleteUnlessReferenced(
-	db: DatabaseSync,
+	db: Database.Database,
 	table: string,
 	ids: Array<string>,
 ) {
