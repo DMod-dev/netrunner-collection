@@ -1,5 +1,6 @@
 import { type Prisma } from '@prisma/client'
 import { prisma } from './db.server.ts'
+import { syncNrdbDecklists } from './nrdb-decklists.server.ts'
 import {
 	createSyncRunner,
 	INTERRUPTED_ERROR,
@@ -199,6 +200,10 @@ export type NrdbSyncSummary = {
 	printings: number
 	formats: number
 	restrictions: number
+	/** published decklists we didn't have before */
+	decklists: number
+	/** why fetching decklists failed, if it did (the cards still synced) */
+	decklistsError?: string
 	durationMs: number
 }
 
@@ -389,6 +394,19 @@ export async function syncFromNrdb({
 		})
 	}
 
+	// Last, and its failure doesn't fail the sync: the card data above is
+	// written, and caches of it only refresh after a successful sync. The
+	// decklists pick up where they stopped next time.
+	let decklists = 0
+	let decklistsError: string | undefined
+	try {
+		decklists = await syncNrdbDecklists({ headers: NRDB_JSON_API_HEADERS, log })
+	} catch (error) {
+		decklistsError = error instanceof Error ? error.message : String(error)
+		log(`Decklists failed: ${decklistsError}`)
+		console.error('NRDB decklist sync failed', error)
+	}
+
 	return {
 		factions: factions.length,
 		cardTypes: cardTypes.length,
@@ -398,6 +416,8 @@ export async function syncFromNrdb({
 		printings: printings.length,
 		formats: formats.length,
 		restrictions: knownRestrictions.length,
+		decklists,
+		...(decklistsError ? { decklistsError } : {}),
 		durationMs: Math.round(performance.now() - start),
 	}
 }
@@ -417,8 +437,8 @@ const runner = createSyncRunner({
 	label: 'NRDB',
 	sync: syncFromNrdb,
 	everyMs: SYNC_EVERY_MS,
-	// a sync takes ~20s
-	staleAfterMs: 15 * 60 * 1000,
+	// a sync takes ~20s, or ~10 minutes the first time it fetches decklists
+	staleAfterMs: 60 * 60 * 1000,
 	store: {
 		start: (trigger) =>
 			prisma.nrdbSync.create({

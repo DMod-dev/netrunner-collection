@@ -337,6 +337,29 @@ model NrdbSync {
   @@index([startedAt])
 }
 
+/// A decklist published on NetrunnerDB, mirrored by the NRDB sync so
+/// "Buildable decks" can score every one against a collection. No foreign
+/// keys: a decklist naming a card we haven't synced yet still syncs.
+model NrdbDecklist {
+  id                String   @id // NRDB's decklist uuid
+  name              String
+  /// the NRDB username that published it
+  author            String
+  identityCardId    String
+  sideId            String
+  factionId         String
+  /// JSON object of card id → copies, as NRDB gives it (identity included)
+  cardSlots         String
+  /// NRDB's count, identity excluded
+  numCards          Int
+  influenceSpent    Int?
+  followsBasicRules Boolean  @default(true)
+  createdAt         DateTime
+  updatedAt         DateTime
+
+  @@index([createdAt])
+}
+
 // ---------------------------------------------------------------------------
 // User collection data
 // ---------------------------------------------------------------------------

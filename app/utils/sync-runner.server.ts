@@ -1,9 +1,17 @@
 /**
  * The run/log layer shared by the card data syncs (NetrunnerDB and Scryfall):
  * one sync at a time per source, each run recorded in that source's log table,
- * runs left "running" by a restart cleared after a while, and a check that
- * starts a sync when the last successful one is old enough.
+ * runs left "running" by a restart cleared, and a check that starts a sync
+ * when the last successful one is old enough.
  */
+import { remember } from '@epic-web/remember'
+
+// when this server started (kept across dev-server reloads, like the
+// schedulers): a run started before it was cut short by the restart
+const processStartedAt = remember(
+	'sync-runner:process-started-at',
+	() => new Date(),
+)
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli'
 
@@ -33,14 +41,22 @@ export function createSyncRunner<Options extends object, Summary>({
 	sync: (options?: Options) => Promise<Summary>
 	/** How old the last successful sync must be before syncIfDue starts one. */
 	everyMs: number
-	/** A sync still "running" after this long was interrupted (e.g. a restart). */
+	/** A sync still "running" after this long is stuck, and is cleared. */
 	staleAfterMs: number
 }) {
 	// guards against two syncs in this process; the "running" row covers restarts
 	let syncInProgress = false
 
 	async function isSyncRunningInDb() {
-		await store.interruptStale(new Date(Date.now() - staleAfterMs))
+		// A run is over if it started before this process (the app was quit
+		// or restarted mid-sync; only a sync from the command line can be
+		// running alongside, and running it twice is harmless) or has been
+		// running longer than any sync takes.
+		const staleBefore = Math.max(
+			Date.now() - staleAfterMs,
+			processStartedAt.getTime(),
+		)
+		await store.interruptStale(new Date(staleBefore))
 		return (await store.countRunning()) > 0
 	}
 

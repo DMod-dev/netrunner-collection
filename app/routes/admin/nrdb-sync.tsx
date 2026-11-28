@@ -26,9 +26,13 @@ export const handle: SEOHandle = {
 	getSitemapEntries: () => null,
 }
 
-// syncs from before formats and restrictions were synced didn't count them
-type StoredSyncSummary = Omit<NrdbSyncSummary, 'formats' | 'restrictions'> &
-	Partial<Pick<NrdbSyncSummary, 'formats' | 'restrictions'>>
+// syncs from before formats, restrictions and decklists were synced didn't
+// count them
+type StoredSyncSummary = Omit<
+	NrdbSyncSummary,
+	'formats' | 'restrictions' | 'decklists'
+> &
+	Partial<Pick<NrdbSyncSummary, 'formats' | 'restrictions' | 'decklists'>>
 
 export async function loader({ request }: Route.LoaderArgs) {
 	await requireUserWithRole(request, 'admin')
@@ -188,6 +192,12 @@ function describeSummary(summary: StoredSyncSummary) {
 	]
 	if (summary.restrictions !== undefined) {
 		parts.push(`${summary.restrictions} ban/points lists`)
+	}
+	if (summary.decklists !== undefined) {
+		parts.push(`${summary.decklists} new decklists`)
+	}
+	if (summary.decklistsError) {
+		parts.push(`decklists failed: ${summary.decklistsError}`)
 	}
 	return `${parts.join(', ')} in ${(summary.durationMs / 1000).toFixed(1)}s`
 }
