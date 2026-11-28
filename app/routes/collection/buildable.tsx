@@ -29,11 +29,11 @@ import {
 	NativeSelectOption,
 } from '#app/components/ui/native-select.tsx'
 import { StatusButton } from '#app/components/ui/status-button.tsx'
+import { findBuildableDecklists } from '#app/utils/buildable-decklists.server.ts'
 import {
 	BUILDABLE_SINCE,
 	BUILDABLE_SORTS,
-	findBuildableDecklists,
-} from '#app/utils/buildable-decklists.server.ts'
+} from '#app/utils/buildable-decklists.ts'
 import { requireCollectionAccess } from '#app/utils/collection-access.server.ts'
 import { formatDate } from '#app/utils/dates.ts'
 import { DECK_FORMAT_NAMES, DECK_FORMATS } from '#app/utils/deck-formats.ts'
