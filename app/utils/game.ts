@@ -82,6 +82,7 @@ export function switchGamePath(pathname: string, to: Game): string | null {
 export const COLLECTION_TABS = {
 	netrunner: [
 		{ path: '/deck-check', label: 'Deck check' },
+		{ path: '/buildable', label: 'Buildable decks' },
 		{ path: '/import-export', label: 'Import/Export' },
 	],
 	mtg: [{ path: '/import-export', label: 'Import/Export' }],

@@ -84,6 +84,18 @@ test('isSyncRunning clears syncs interrupted by a restart', async () => {
 	expect(await isSyncRunning()).toBe(true)
 })
 
+test('a sync cut short by quitting the app does not hold up the next launch', async () => {
+	// started a minute ago, before this process (the module loaded) began
+	await prisma.nrdbSync.create({
+		data: { status: 'running', startedAt: new Date(Date.now() - 60_000) },
+	})
+	expect(await isSyncRunning()).toBe(false)
+	expect(await prisma.nrdbSync.findFirstOrThrow()).toMatchObject({
+		status: 'error',
+		error: 'Interrupted before it finished',
+	})
+})
+
 test('auto sync is off with mocks, in tests, or when disabled', () => {
 	vi.stubEnv('NODE_ENV', 'production')
 	vi.stubEnv('MOCKS', '')
@@ -259,6 +271,7 @@ function nrdbData({
 			card('banned_card', { agenda_points: 2 }),
 		],
 		printings: [],
+		decklists: [],
 	}
 }
 
